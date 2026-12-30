@@ -1,0 +1,7 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">Hair FM</title>
+  <desc id="desc">Монограмма HFM на бургунди фоне</desc>
+  <rect width="64" height="64" rx="16" fill="#5C1A28"/>
+  <path d="M16 17v30M16 32h17M33 17v30M42 17v30M42 17c7 0 10 3 10 8s-3 8-10 8" fill="none" stroke="#FAF7F5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="51" cy="47" r="2" fill="#DFA6B4"/>
+</svg>

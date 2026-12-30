@@ -1,0 +1,14 @@
+﻿{
+  "name": "Hair FM — студия волос",
+  "short_name": "Hair FM",
+  "description": "Студия волос и промышленного окрашивания в Екатеринбурге",
+  "lang": "ru",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF7F5",
+  "theme_color": "#5C1A28",
+  "icons": [
+    { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

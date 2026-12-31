@@ -35,205 +35,252 @@
     });
   }
 
-  function setupNavigation() {
-    const toggle = $('.nav-toggle');
-    const links = $('.nav-links');
-    if (!toggle || !links) return;
-    const close = () => { links.classList.remove('is-open'); toggle.setAttribute('aria-expanded', 'false'); };
-    toggle.addEventListener('click', () => {
-      const open = links.classList.toggle('is-open');
+  function setupDisclosure(root, toggle, panel, name) {
+    const setOpen = (open) => {
+      panel.classList.toggle('is-open', open);
       toggle.setAttribute('aria-expanded', String(open));
-    });
-    $$('.nav-links a').forEach((link) => link.addEventListener('click', close));
+      toggle.setAttribute('aria-label', (open ? 'Закрыть ' : 'Открыть ') + name);
+    };
+    toggle.addEventListener('click', () => setOpen(!panel.classList.contains('is-open')));
     document.addEventListener('click', (event) => {
-      if (!links.contains(event.target) && !toggle.contains(event.target)) close();
+      if (!root.contains(event.target) || event.target.closest('a, [data-open-request]')) setOpen(false);
     });
-  }
-
-  function setupReveal() {
-    const items = $$('.reveal');
-    if (!items.length || !('IntersectionObserver' in window)) {
-      items.forEach((item) => item.classList.add('is-visible'));
-      return;
-    }
-    const observer = new IntersectionObserver((entries, instance) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-visible');
-          instance.unobserve(entry.target);
-        }
-      });
-    }, { threshold: .12 });
-    items.forEach((item) => observer.observe(item));
-  }
-
-  function setupFloatingContact() {
-    const root = $('.floating-contact');
-    const toggle = $('.floating-toggle');
-    if (!root || !toggle) return;
-    toggle.addEventListener('click', () => {
-      const open = root.classList.toggle('is-open');
-      toggle.setAttribute('aria-expanded', String(open));
+    root.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !root.contains(event.relatedTarget)) setOpen(false);
     });
-    document.addEventListener('click', (event) => {
-      if (!root.contains(event.target)) {
-        root.classList.remove('is-open');
-        toggle.setAttribute('aria-expanded', 'false');
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && panel.classList.contains('is-open')) {
+        setOpen(false);
+        toggle.focus();
       }
     });
   }
 
-  let modal;
-  let requestForm;
-  let subjectInput;
-  let noteInput;
-  let modalStatus;
-
-  function openRequestModal(subject = '', note = '') {
-    if (!modal) return;
-    if (subjectInput) subjectInput.value = subject;
-    if (noteInput) noteInput.value = note;
-    modal.classList.add('is-open');
-    modal.setAttribute('aria-hidden', 'false');
-    document.body.classList.add('modal-open');
-    window.setTimeout(() => $('#requestName')?.focus(), 80);
+  function setupContact() {
+    document.body.insertAdjacentHTML('beforeend', `
+      <div class="floating-contact">
+        <button type="button" class="floating-toggle" aria-controls="quickLinks" aria-label="Открыть способы связи" aria-expanded="false">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M3 4h18v13H10l-6 4v-4H3zM7 9h10M7 12.5h6"/>
+          </svg>
+        </button>
+        <div class="floating-menu" id="quickLinks">
+          <a data-config-href="TG_PERSONAL_URL" href="https://t.me/EkatSivkova">Telegram @EkatSivkova</a>
+          <a data-config-href="PHONE_LINK" href="tel:+79506375313">Позвонить</a>
+          <a data-config-href="VK_URL" href="https://vk.ru/hairfm_ekb">ВКонтакте</a>
+          <a data-config-href="TG_CHANNEL_URL" href="https://t.me/hairfm_ekb">Канал Telegram</a>
+        </div>
+      </div>`);
+    const root = $('.floating-contact');
+    setupDisclosure(root, $('.floating-toggle'), $('.floating-menu'), 'способы связи');
+    const contacts = $('#contacts');
+    const update = () => {
+      root.hidden = !root.matches(':focus-within') &&
+        (window.scrollY < 240 || contacts.getBoundingClientRect().top < window.innerHeight);
+    };
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    update();
   }
 
-  function closeRequestModal() {
-    if (!modal) return;
-    modal.classList.remove('is-open');
-    modal.setAttribute('aria-hidden', 'true');
-    document.body.classList.remove('modal-open');
-    if (modalStatus) modalStatus.textContent = '';
-  }
-
+  // Сенсорной прокруткой и инерцией управляет браузер. Мышь захватываем
+  // только после начала перетаскивания, чтобы не потерять клики по кнопкам.
   function setupDragScroll() {
     $$('.drag-scroll').forEach((scroller) => {
-      let pointerDown = false;
-      let startX = 0;
-      let startScrollLeft = 0;
-      let moved = false;
-      let pointerId = null;
-
+      let dragged = false;
       scroller.addEventListener('pointerdown', (event) => {
-        if (event.pointerType === 'mouse' && event.button !== 0) return;
-        pointerDown = true;
-        moved = false;
-        pointerId = event.pointerId;
-        startX = event.clientX;
-        startScrollLeft = scroller.scrollLeft;
-        scroller.classList.add('is-dragging');
-        if (event.pointerType === 'mouse') scroller.setPointerCapture?.(event.pointerId);
+        dragged = false;
+        if (event.pointerType !== 'mouse' || event.button !== 0 || scroller.scrollWidth <= scroller.clientWidth) return;
+        const start = scroller.scrollLeft;
+        const move = (e) => {
+          if (e.pointerId !== event.pointerId) return;
+          const delta = event.clientX - e.clientX;
+          if (!dragged && Math.abs(delta) < 6) return;
+          if (!dragged) {
+            dragged = true;
+            scroller.setPointerCapture(event.pointerId);
+            scroller.classList.add('is-dragging');
+          }
+          scroller.scrollLeft = start + delta;
+        };
+        const finish = () => {
+          scroller.classList.remove('is-dragging');
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', finish);
+          window.removeEventListener('pointercancel', finish);
+          window.removeEventListener('blur', finish);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', finish);
+        window.addEventListener('pointercancel', finish);
+        window.addEventListener('blur', finish);
       });
-
-      scroller.addEventListener('pointermove', (event) => {
-        if (!pointerDown) return;
-        const deltaX = event.clientX - startX;
-        if (Math.abs(deltaX) > 6) moved = true;
-        if (moved) scroller.scrollLeft = startScrollLeft - deltaX;
-      });
-
-      const finishDrag = () => {
-        if (!pointerDown) return;
-        pointerDown = false;
-        scroller.classList.remove('is-dragging');
-        if (moved) {
-          scroller.dataset.dragged = 'true';
-          window.setTimeout(() => { delete scroller.dataset.dragged; }, 0);
-        }
-        if (pointerId !== null && scroller.hasPointerCapture?.(pointerId)) scroller.releasePointerCapture(pointerId);
-        pointerId = null;
-      };
-
-      scroller.addEventListener('pointerup', finishDrag);
-      scroller.addEventListener('pointercancel', finishDrag);
-      scroller.addEventListener('lostpointercapture', finishDrag);
       scroller.addEventListener('click', (event) => {
-        if (scroller.dataset.dragged === 'true') {
+        if (dragged && event.detail) {
           event.preventDefault();
           event.stopPropagation();
-          delete scroller.dataset.dragged;
+          dragged = false;
         }
       }, true);
       scroller.addEventListener('wheel', (event) => {
-        if (scroller.scrollWidth <= scroller.clientWidth) return;
-        if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-          scroller.scrollLeft += event.deltaY;
-          event.preventDefault();
-        }
+        if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.ctrlKey) return;
+        const remaining = scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft;
+        if (event.deltaY > 0 ? remaining < 1 : scroller.scrollLeft < 1) return;
+        event.preventDefault();
+        scroller.scrollBy({ left: event.deltaY * (event.deltaMode === 1 ? 16 : 1), behavior: 'instant' });
       }, { passive: false });
     });
   }
+
   function setupModal() {
-    modal = $('#requestModal');
-    if (!modal) return;
-    requestForm = $('#requestForm', modal);
-    subjectInput = $('#requestSubject', modal);
-    noteInput = $('#requestNote', modal);
-    modalStatus = $('#modalStatus', modal);
-    $$('.modal-close, [data-close-modal]', modal).forEach((button) => button.addEventListener('click', closeRequestModal));
-    modal.addEventListener('click', (event) => { if (event.target === modal) closeRequestModal(); });
-    requestForm?.addEventListener('submit', (event) => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <dialog class="modal" id="requestModal" aria-labelledby="requestTitle">
+        <button class="modal-close" type="button" aria-label="Закрыть окно">×</button>
+        <p class="eyebrow">Hair FM &nbsp;/&nbsp; Екатеринбург</p>
+        <h2 id="requestTitle">Оставить заявку</h2>
+        <p class="modal-copy">Мы подготовим сообщение для @EkatSivkova. Проверьте и отправьте его в Telegram.</p>
+        <form id="requestForm">
+          <label>Ваше имя
+            <input id="requestName" name="name" autocomplete="name" required pattern=".*\\S.*" autofocus placeholder="Как к вам обращаться?">
+          </label>
+          <label>Услуга или товар
+            <textarea id="requestSubject" name="subject" rows="2" placeholder="Например, блонд 60 см"></textarea>
+          </label>
+          <label>Комментарий
+            <textarea id="requestNote" name="note" rows="3" placeholder="Пожелания, удобная дата или вопрос"></textarea>
+          </label>
+          <button type="submit" class="btn btn-primary">Открыть Telegram</button>
+          <p id="modalStatus" role="status"></p>
+        </form>
+        <div class="modal-actions">
+          <a class="btn btn-outline" data-config-href="VK_URL" href="https://vk.ru/hairfm_ekb">ВКонтакте</a>
+          <a class="btn btn-outline" data-config-href="PHONE_LINK" href="tel:+79506375313">Позвонить</a>
+        </div>
+      </dialog>`);
+    const modal = $('#requestModal');
+    const status = $('#modalStatus');
+    const open = (subject = '', note = '') => {
+      $('#requestSubject').value = subject;
+      $('#requestNote').value = note;
+      status.textContent = '';
+      modal.showModal();
+      modal.scrollTop = 0;
+    };
+    window.openHairFmRequest = open;
+    $('.modal-close').addEventListener('click', () => modal.close());
+    modal.addEventListener('click', (event) => {
+      const rect = modal.getBoundingClientRect();
+      if (event.target === modal && (event.clientX < rect.left || event.clientX > rect.right ||
+          event.clientY < rect.top || event.clientY > rect.bottom)) modal.close();
+    });
+    document.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-open-request]');
+      if (button && !button.disabled) open(button.dataset.requestSubject, button.dataset.requestNote);
+    });
+    $('#requestForm').addEventListener('submit', (event) => {
       event.preventDefault();
-      const name = $('#requestName', modal)?.value.trim();
-      const subject = subjectInput?.value.trim() || 'консультация по услугам Hair FM';
-      const note = noteInput?.value.trim();
-      if (!name) return;
-      const parts = [`Здравствуйте! Меня зовут ${name}.`, `Интересует: ${subject}.`];
-      if (note) parts.push(`Комментарий: ${note}`);
+      const name = $('#requestName').value.trim();
+      const subject = $('#requestSubject').value.trim() || 'Консультация по услугам Hair FM';
+      const note = $('#requestNote').value.trim();
+      const parts = [`Здравствуйте! Меня зовут ${name}.`, `Моя заявка — ${subject}.`];
+      if (note) parts.push(note);
       parts.push('Свяжитесь со мной, пожалуйста.');
-      const target = `${config.TG_PERSONAL_URL || 'https://t.me/EkatSivkova'}?text=${encodeURIComponent(parts.join(' '))}`;
+      const target = `${config.TG_PERSONAL_URL || 'https://t.me/EkatSivkova'}?text=${encodeURIComponent(parts.join('\n'))}`;
       window.open(target, '_blank', 'noopener');
-      if (modalStatus) modalStatus.textContent = 'Сообщение подготовлено. Открываем Telegram для отправки.';
+      status.innerHTML = 'Сообщение подготовлено. <a target="_blank" rel="noopener">Открыть чат ещё раз</a>';
+      $('a', status).href = target;
     });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && modal.classList.contains('is-open')) closeRequestModal(); });
-    $$('[data-open-request]').forEach((button) => {
-      button.addEventListener('click', () => openRequestModal(button.dataset.requestSubject || '', button.dataset.requestNote || ''));
-    });
-    window.openHairFmRequest = openRequestModal;
   }
 
-  let lightbox;
-  let lightboxImage;
-  let lightboxItems = [];
-  let lightboxIndex = 0;
+  function setupServices() {
+    const grid = $('#serviceGrid');
+    if (!grid) return;
+    const compact = grid.classList.contains('service-rail');
+    const tag = compact ? 'h3' : 'h2';
+    grid.innerHTML = STUDIO_SERVICES.map((service) => {
+      const title = escapeHtml(service.title);
+      const description = `<p class="service-description" id="description-${service.id}"${compact ? ' hidden' : ''}>${escapeHtml(service.description)}</p>`;
+      return `<article class="service-card">
+        <div class="service-media">
+          <img src="./assets/services/service_${service.id}.jpg" alt="${escapeHtml(service.alt)}" loading="lazy" decoding="async" draggable="false">
+          <span class="service-number">0${service.id}</span>
+          ${compact ? `${description}<button type="button" class="service-toggle" aria-label="Описание услуги «${title}»" aria-expanded="false" aria-controls="description-${service.id}"></button>` : ''}
+        </div>
+        <div class="service-body">
+          <${tag}>${title}</${tag}>
+          ${compact ? '' : description}
+          <strong class="service-price">${escapeHtml(service.price)}</strong>
+        </div>
+        <button class="btn btn-primary" type="button" data-open-request data-request-subject="${title}">Записаться</button>
+      </article>`;
+    }).join('');
+    if (!compact) {
+      grid.insertAdjacentHTML('beforeend', `<div class="consultation">
+        <p class="eyebrow">Hair FM &nbsp;/&nbsp; Студия</p>
+        <h2>С чего начать?</h2>
+        <p>Напишите мастеру о желаемой длине и оттенке. В чате можно приложить фото волос.</p>
+        <button type="button" class="btn btn-dark" data-open-request data-request-subject="Консультация по услугам студии">Получить консультацию</button>
+      </div>`);
+      return;
+    }
+    $$('.service-toggle', grid).forEach((toggle) => {
+      toggle.addEventListener('click', () => {
+        const description = document.getElementById(toggle.getAttribute('aria-controls'));
+        description.hidden = !description.hidden;
+        toggle.setAttribute('aria-expanded', String(!description.hidden));
+      });
+    });
+    const [prev, next] = $$('.rail-controls button');
+    const update = () => {
+      prev.disabled = grid.scrollLeft < 1;
+      next.disabled = grid.scrollLeft + grid.clientWidth >= grid.scrollWidth - 1;
+    };
+    [prev, next].forEach((button) => button.addEventListener('click', () => {
+      const step = grid.children[1].offsetLeft - grid.children[0].offsetLeft;
+      grid.scrollBy({ left: Number(button.dataset.step) * step });
+    }));
+    grid.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    update();
+  }
 
-  function updateLightbox() {
-    const path = lightboxItems[lightboxIndex];
-    if (!path || !lightboxImage) return;
-    lightboxImage.src = imagePath(path);
-    lightboxImage.alt = `Фото товара ${lightboxIndex + 1}`;
-  }
-  function closeLightbox() {
-    if (!lightbox) return;
-    lightbox.classList.remove('is-open');
-    lightbox.setAttribute('aria-hidden', 'true');
-    document.body.classList.remove('modal-open');
-  }
-  function openLightbox(items, index = 0, alt = '') {
-    if (!lightbox || !items?.length) return;
-    lightboxItems = items;
-    lightboxIndex = Math.max(0, Math.min(Number(index) || 0, items.length - 1));
-    updateLightbox();
-    lightboxImage.alt = alt || lightboxImage.alt;
-    lightbox.classList.add('is-open');
-    lightbox.setAttribute('aria-hidden', 'false');
-    document.body.classList.add('modal-open');
-  }
   function setupLightbox() {
-    lightbox = $('#lightbox');
-    if (!lightbox) return;
-    lightboxImage = $('.lightbox-image', lightbox);
-    $('.lightbox-close', lightbox)?.addEventListener('click', closeLightbox);
-    $('.lightbox-arrow.prev', lightbox)?.addEventListener('click', () => { lightboxIndex = (lightboxIndex - 1 + lightboxItems.length) % lightboxItems.length; updateLightbox(); });
-    $('.lightbox-arrow.next', lightbox)?.addEventListener('click', () => { lightboxIndex = (lightboxIndex + 1) % lightboxItems.length; updateLightbox(); });
-    lightbox.addEventListener('click', (event) => { if (event.target === lightbox) closeLightbox(); });
-    document.addEventListener('keydown', (event) => {
-      if (!lightbox.classList.contains('is-open')) return;
-      if (event.key === 'Escape') closeLightbox();
-      if (event.key === 'ArrowLeft') { lightboxIndex = (lightboxIndex - 1 + lightboxItems.length) % lightboxItems.length; updateLightbox(); }
-      if (event.key === 'ArrowRight') { lightboxIndex = (lightboxIndex + 1) % lightboxItems.length; updateLightbox(); }
+    document.body.insertAdjacentHTML('beforeend', `
+      <dialog class="lightbox" id="lightbox" aria-label="Фотографии товара">
+        <button class="lightbox-close" type="button" aria-label="Закрыть фото" autofocus>×</button>
+        <button class="lightbox-arrow prev" type="button" aria-label="Предыдущее фото">←</button>
+        <img class="lightbox-image" alt="" decoding="async">
+        <button class="lightbox-arrow next" type="button" aria-label="Следующее фото">→</button>
+        <p class="lightbox-caption" aria-live="polite"></p>
+      </dialog>`);
+    const lightbox = $('#lightbox');
+    const image = $('.lightbox-image', lightbox);
+    let items = [];
+    let index = 0;
+    let title = '';
+    const show = (next) => {
+      index = (next + items.length) % items.length;
+      image.src = imagePath(items[index]);
+      image.alt = title;
+      $('.lightbox-caption').textContent = `${title} · ${index + 1} / ${items.length}`;
+    };
+    $('.lightbox-close').addEventListener('click', () => lightbox.close());
+    $('.lightbox-arrow.prev').addEventListener('click', () => show(index - 1));
+    $('.lightbox-arrow.next').addEventListener('click', () => show(index + 1));
+    lightbox.addEventListener('click', (event) => {
+      if (event.target === lightbox) lightbox.close();
     });
+    lightbox.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft') show(index - 1);
+      if (event.key === 'ArrowRight') show(index + 1);
+    });
+    return (paths, start, name) => {
+      items = paths;
+      title = name;
+      $$('.lightbox-arrow').forEach((arrow) => { arrow.hidden = items.length < 2; });
+      show(start);
+      lightbox.showModal();
+    };
   }
 
   function tierFor(product) {
@@ -248,111 +295,158 @@
 
   function setupCatalog() {
     const grid = $('#catalogGrid');
-    const source = typeof CATALOG_DATA !== 'undefined' ? CATALOG_DATA : [];
-    if (!grid || !Array.isArray(source)) return;
-    const data = source;
+    if (!grid || typeof CATALOG_DATA === 'undefined') return;
+    const openLightbox = setupLightbox();
+    const limit = Number(grid.dataset.preview);
     const count = $('#catalogCount');
     const search = $('#catalogSearch');
-    const filterButtons = $$('.filter-btn');
-    const byId = new Map(data.map((item) => [String(item.id), item]));
-    let activeFilter = 'Все';
-    let query = '';
+    const filters = $$('.filter-btn');
+    const allProducts = $('#allProducts');
+    const byId = new Map(CATALOG_DATA.map((item) => [String(item.id), item]));
+    const featured = new Map([[22, 'Кудри'], [52, 'Блонд'], [43, 'Тёмно-русые'], [53, 'Детский блонд']]);
+    const selected = new URLSearchParams(location.search).get('category');
+    let activeFilter = filters.find((btn) => btn.dataset.filter === selected)?.dataset.filter || 'Все';
+    const normalize = (text) => text.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 
     const renderCard = (product) => {
-      const item = product;
-      const images = getProductImages(item);
-      const tier = tierFor(item);
-      const firstImage = Array.isArray(item.images) && item.images.length ? item.images[0] : (images[0] || '');
-      const dots = images.length > 1 ? `<div class="carousel-dots" aria-label="Выбор фото">${images.map((_, index) => `<button class="carousel-dot${index === 0 ? ' active' : ''}" type="button" data-dot-index="${index}" aria-label="Фото ${index + 1}"></button>`).join('')}</div>` : '';
-      const arrows = images.length > 1 ? `<button class="carousel-arrow prev" type="button" data-carousel="prev" aria-label="Предыдущее фото">‹</button><button class="carousel-arrow next" type="button" data-carousel="next" aria-label="Следующее фото">›</button>` : '';
-      return `<article class="product-card" data-product-id="${escapeHtml(product.id)}" data-image-index="0">
+      const images = getProductImages(product);
+      const shortTitle = limit && featured.get(product.id);
+      const title = escapeHtml(shortTitle || product.title);
+      let description = cleanDescription(product.description, product.price);
+      const dimensions = description.match(/(\d+)\s*см,?\s*(\d+)\s*грамм/i);
+      if (shortTitle && dimensions) description = `${dimensions[1]} см · ${dimensions[2]} г`;
+      const gallery = images.length > 1 ? `
+        <button class="carousel-arrow prev" type="button" data-carousel="prev" aria-label="Предыдущее фото">‹</button>
+        <button class="carousel-arrow next" type="button" data-carousel="next" aria-label="Следующее фото">›</button>
+        <div class="carousel-dots">${images.map((_, i) => `<button class="carousel-dot${i ? '' : ' active'}" type="button" data-dot-index="${i}" aria-label="Фото ${i + 1}"></button>`).join('')}</div>` : '';
+      const tag = limit ? 'h3' : 'h2';
+      return `<article class="product-card" data-product-id="${product.id}" data-image-index="0">
         <div class="product-media">
-          <span class="product-badge">${escapeHtml(tier)}</span>
-          <img class="product-image" src="${imagePath(firstImage)}" alt="${escapeHtml(product.title)}" loading="lazy" decoding="async">
-          ${arrows}${dots}
+          <span class="product-badge">${tierFor(product)}</span>
+          <button type="button" class="product-zoom" aria-label="Увеличить фото «${title}»">
+            <img class="product-image" src="${escapeHtml(imagePath(images[0]))}" alt="${title}" loading="lazy" decoding="async">
+          </button>
+          ${gallery}
         </div>
         <div class="product-body">
-          <h2 class="product-title">${escapeHtml(product.title || 'Волосы Hair FM')}</h2>
-          <p class="product-description">${escapeHtml(cleanDescription(product.description, product.price))}</p>
-          <div class="product-meta"><strong class="product-price">${escapeHtml(formatPrice(product.price))}</strong><span class="product-id">#${escapeHtml(product.id)}</span></div>
-          <button class="btn btn-primary btn-small order-btn" type="button">Заказать / уточнить</button>
+          <${tag} class="product-title">${title}</${tag}>
+          <p class="product-description">${escapeHtml(description)}</p>
+          ${description.length > 90 || description.split('\n').length > 3 ? '<button class="more-description" type="button" aria-expanded="false">Подробнее</button>' : ''}
+          <div class="product-meta">
+            <strong class="product-price">${escapeHtml(formatPrice(product.price))}</strong>
+            <span class="product-id">#${product.id}</span>
+          </div>
         </div>
+        <button class="btn btn-primary order-btn" type="button">Заказать</button>
       </article>`;
     };
 
     const render = () => {
-      const filtered = data.filter((product) => {
-        const tier = tierFor(product);
-        const haystack = `${product.title || ''} ${product.description || ''} ${product.price || ''}`.toLowerCase();
-        return (activeFilter === 'Все' || tier === activeFilter) && (!query || haystack.includes(query));
+      const query = normalize(search?.value || '');
+      let filtered = CATALOG_DATA.filter((product) => {
+        const haystack = normalize(`${product.title} ${product.description} ${product.price} #${product.id}`);
+        return (activeFilter === 'Все' || tierFor(product) === activeFilter) && haystack.includes(query);
       });
-      grid.innerHTML = filtered.length ? filtered.map(renderCard).join('') : '<div class="empty-state"><strong>Ничего не нашли</strong>Попробуйте изменить запрос или выбрать другую категорию.</div>';
-      if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? 'позиция' : 'позиций'} в каталоге`;
-      bindCards();
+      if (limit) {
+        // На главной показываем несколько разных оттенков из той же базы.
+        if (activeFilter === 'Все') filtered = Array.from(featured.keys(), (id) => byId.get(String(id))).filter(Boolean);
+        filtered = filtered.slice(0, limit);
+        allProducts.href = './catalog.html' + (activeFilter === 'Все' ? '' : '?category=' + encodeURIComponent(activeFilter));
+      }
+      grid.innerHTML = filtered.length ? filtered.map(renderCard).join('') :
+        '<div class="empty-state"><strong>Ничего не нашли</strong>Измените запрос или выберите другую категорию.</div>';
+      if (count) count.textContent = `Показано ${filtered.length} из ${CATALOG_DATA.length}`;
     };
 
-    const bindCards = () => {
-      $$('.product-card', grid).forEach((card) => {
-        const product = byId.get(card.dataset.productId);
-        if (!product) return;
-        const images = getProductImages(product);
-        const image = $('.product-image', card);
-        const setImage = (index) => {
-          if (!images.length) return;
-          const nextIndex = (index + images.length) % images.length;
-          card.dataset.imageIndex = String(nextIndex);
-          image.src = imagePath(images[nextIndex]);
-          $$('.carousel-dot', card).forEach((dot, dotIndex) => dot.classList.toggle('active', dotIndex === nextIndex));
-        };
-        image?.addEventListener('click', () => openLightbox(images, Number(card.dataset.imageIndex), product.title));
-        $$('.carousel-arrow', card).forEach((button) => button.addEventListener('click', () => {
-          const current = Number(card.dataset.imageIndex) || 0;
-          setImage(button.dataset.carousel === 'prev' ? current - 1 : current + 1);
-        }));
-        $$('.carousel-dot', card).forEach((dot) => dot.addEventListener('click', () => setImage(Number(dot.dataset.dotIndex))));
-        $('.order-btn', card)?.addEventListener('click', () => {
-          const subject = `${tierFor(product)} · ${product.title || 'товар из каталога'}`;
-          window.openHairFmRequest?.(subject, `Цена: ${formatPrice(product.price)}. Артикул: #${product.id}.`);
-        });
-      });
-    };
+    grid.addEventListener('click', (event) => {
+      const card = event.target.closest('.product-card');
+      const button = event.target.closest('button');
+      if (!card || !button) return;
+      const product = byId.get(card.dataset.productId);
+      const images = getProductImages(product);
+      const current = Number(card.dataset.imageIndex);
+      if (button.matches('.product-zoom')) {
+        openLightbox(images, current, product.title);
+      } else if (button.matches('.carousel-arrow, .carousel-dot')) {
+        const index = button.matches('.carousel-dot') ? Number(button.dataset.dotIndex) :
+          (current + (button.dataset.carousel === 'prev' ? -1 : 1) + images.length) % images.length;
+        card.dataset.imageIndex = String(index);
+        $('.product-image', card).src = imagePath(images[index]);
+        $$('.carousel-dot', card).forEach((dot, i) => dot.classList.toggle('active', i === index));
+      } else if (button.matches('.more-description')) {
+        const expanded = $('.product-description', card).classList.toggle('expanded');
+        button.textContent = expanded ? 'Свернуть' : 'Подробнее';
+        button.setAttribute('aria-expanded', String(expanded));
+      } else if (button.matches('.order-btn')) {
+        const subject = `${tierFor(product)} · ${product.title}`;
+        window.openHairFmRequest(subject, `Цена: ${formatPrice(product.price)}. Артикул: #${product.id}.`);
+      }
+    });
 
-    filterButtons.forEach((button) => button.addEventListener('click', () => {
-      activeFilter = button.dataset.filter || 'Все';
-      filterButtons.forEach((item) => item.classList.toggle('active', item === button));
+    const selectFilter = (button) => {
+      activeFilter = button.dataset.filter;
+      filters.forEach((item) => {
+        item.classList.toggle('active', item === button);
+        item.setAttribute('aria-pressed', String(item === button));
+      });
+      const list = button.parentElement;
+      const center = button.getBoundingClientRect().left - list.getBoundingClientRect().left +
+        (button.offsetWidth - list.clientWidth) / 2;
+      list.scrollBy({ left: center });
       render();
+    };
+    // При изменении фильтра в закреплённой панели показываем начало новой выдачи.
+    const showStart = () => {
+      if (!count) return;
+      const offset = count.getBoundingClientRect().top - $('.catalog-toolbar').getBoundingClientRect().bottom - 8;
+      if (offset < -1) window.scrollBy({ top: offset, behavior: 'instant' });
+    };
+    filters.forEach((button) => button.addEventListener('click', () => {
+      showStart();
+      selectFilter(button);
     }));
-    search?.addEventListener('input', () => { query = search.value.trim().toLowerCase(); render(); });
-    render();
+    search?.addEventListener('input', () => { showStart(); render(); });
+    selectFilter(filters.find((btn) => btn.dataset.filter === activeFilter));
   }
 
   function setupCalculator() {
     const input = $('#weightInput');
+    if (!input) return;
+    const range = $('#weightRange');
     const output = $('#calcValue');
-    const label = $('#calcWeightLabel');
     const cta = $('#calcRequest');
-    if (!input || !output) return;
     const rate = 13000;
+    const format = new Intl.NumberFormat('ru-RU');
     const update = () => {
-      const value = Math.max(0, Number.parseFloat(input.value) || 0);
-      output.textContent = `${new Intl.NumberFormat('ru-RU').format(value * rate)} ₽`;
-      if (label) label.textContent = value ? `${value} кг × 13 000 ₽` : 'Введите вес партии';
-      if (cta) cta.dataset.requestNote = value ? `Расчёт: ${value} кг × 13 000 ₽ = ${new Intl.NumberFormat('ru-RU').format(value * rate)} ₽.` : '';
+      const valid = input.validity.valid;
+      cta.disabled = !valid;
+      output.classList.toggle('invalid', !valid);
+      input.setAttribute('aria-invalid', String(!valid));
+      if (!valid) {
+        output.value = input.validity.stepMismatch ? 'Укажите вес с точностью до 0,1 кг' : 'Укажите вес от 100 до 200 кг';
+        cta.dataset.requestNote = '';
+        return;
+      }
+      const weight = input.valueAsNumber;
+      range.value = input.value;
+      range.style.setProperty('--progress', `${100 * (weight - range.min) / (range.max - range.min)}%`);
+      output.value = `${format.format(weight * rate)} ₽`;
+      cta.dataset.requestNote = `Расчёт: ${format.format(weight)} кг × 13 000 ₽ = ${output.value}.`;
     };
-    input.addEventListener('input', update);
-    cta?.addEventListener('click', () => {
-      const value = Math.max(0, Number.parseFloat(input.value) || 0);
-      window.openHairFmRequest?.('Промышленное окрашивание', value ? `Расчёт: ${value} кг × 13 000 ₽ = ${new Intl.NumberFormat('ru-RU').format(value * rate)} ₽.` : 'Нужен расчёт стоимости партии.');
+    range.addEventListener('input', () => {
+      input.value = range.value;
+      update();
     });
+    input.addEventListener('input', update);
     update();
   }
 
-  populateConfig();
-  setupNavigation();
-  setupReveal();
-  setupFloatingContact();
+  setupDisclosure($('.navbar'), $('.nav-toggle'), $('.nav-links'), 'меню');
+  setupContact();
   setupModal();
-  setupLightbox();
+  populateConfig();
+  setupServices();
+  setupDragScroll();
   setupCatalog();
   setupCalculator();
 }());

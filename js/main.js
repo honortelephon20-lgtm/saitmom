@@ -158,6 +158,23 @@
     });
   }
 
+  function lockPageScroll() {
+    const root = document.documentElement;
+    if (root.classList.contains('dialog-open')) return;
+    if (!CSS.supports('scrollbar-gutter: stable')) {
+      const gap = Math.max(0, window.innerWidth - root.clientWidth);
+      root.style.setProperty('--scrollbar-gap', `${gap}px`);
+    }
+    root.classList.add('dialog-open');
+  }
+
+  function unlockPageScroll() {
+    if ($('dialog[open]')) return;
+    const root = document.documentElement;
+    root.classList.remove('dialog-open');
+    root.style.removeProperty('--scrollbar-gap');
+  }
+
   // Оставляем dialog в верхнем слое до завершения перехода. Браузер
   // сохраняет фокус в окне и возвращает его при вызове close().
   function setupDialog(dialog) {
@@ -165,6 +182,7 @@
       if (dialog.classList.contains('is-open')) return;
       dialog.close();
       dialog.setAttribute('aria-hidden', 'true');
+      unlockPageScroll();
     };
     const close = () => {
       if (!dialog.classList.contains('is-open')) return;
@@ -173,6 +191,7 @@
       if (transitions.length) Promise.allSettled(transitions.map((animation) => animation.finished)).then(finish);
       else finish();
     };
+    dialog.addEventListener('close', unlockPageScroll);
     dialog.addEventListener('cancel', (event) => {
       event.preventDefault();
       close();
@@ -185,11 +204,12 @@
           event.clientY < rect.top || event.clientY > rect.bottom) close();
     });
     return () => {
+      lockPageScroll();
       dialog.setAttribute('aria-hidden', 'false');
       if (!dialog.open) dialog.showModal();
       dialog.scrollTop = 0;
-      // Применяем начальный масштаб до переключения класса.
-      dialog.getBoundingClientRect();
+      // Применяем начальное состояние без чтения геометрии окна.
+      void getComputedStyle(dialog).opacity;
       dialog.classList.add('is-open');
     };
   }

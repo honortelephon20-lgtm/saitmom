@@ -440,6 +440,32 @@
     return { ids, toggle, view };
   }
 
+  async function copyProductLink(button, id) {
+    const url = new URL('./catalog.html', document.baseURI);
+    url.hash = `item-${id}`;
+    const label = $('span', button);
+    const body = button.closest('.product-body');
+    try {
+      await navigator.clipboard.writeText(url.href);
+    } catch {
+      // На HTTP и при запрете доступа к буферу даём скопировать ссылку вручную.
+      if (!$('.manual-copy', body)) {
+        body.insertAdjacentHTML('beforeend', `
+          <label class="manual-copy">Скопируйте выделенную ссылку
+            <input type="text" readonly>
+          </label>`);
+      }
+      const field = $('.manual-copy input', body);
+      field.value = url.href;
+      field.focus({ preventScroll: true });
+      field.select();
+      return;
+    }
+    $('.manual-copy', body)?.remove();
+    label.textContent = 'Скопировано';
+    setTimeout(() => { label.textContent = 'Поделиться'; }, 2200);
+  }
+
   function setupCatalog() {
     const grid = $('#catalogGrid');
     if (!grid || typeof CATALOG_DATA === 'undefined') return;
@@ -477,7 +503,7 @@
             <path d="M12 21 3.8 13C-1 8 2.6 2 7.5 3.2 9.6 3.6 11 5 12 6.4 13 5 14.4 3.6 16.5 3.2 21.4 2 25 8 20.2 13Z"/>
           </svg>
         </button>` : '';
-      return `<article class="product-card" data-product-id="${product.id}" data-image-index="0">
+      return `<article class="product-card" id="item-${product.id}" tabindex="-1" data-product-id="${product.id}" data-image-index="0">
         <div class="product-media">
           <span class="product-badge">${tierFor(product)}</span>
           ${heart}
@@ -493,6 +519,12 @@
           <div class="product-meta">
             <strong class="product-price">${escapeHtml(formatPrice(product.price))}</strong>
             <span class="product-id">#${product.id}</span>
+            <button type="button" class="share-btn" title="Скопировать ссылку на товар № ${product.id}" aria-live="polite">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.5.5l4-4a5 5 0 0 0-7-7l-2.3 2.3M14 11a5 5 0 0 0-7.5-.5l-4 4a5 5 0 0 0 7 7l2.3-2.3"/>
+              </svg>
+              <span>Поделиться</span>
+            </button>
           </div>
         </div>
         <button class="btn btn-primary order-btn" type="button">Заказать</button>
@@ -529,7 +561,9 @@
       const product = byId.get(card.dataset.productId);
       const images = getProductImages(product);
       const current = Number(card.dataset.imageIndex);
-      if (button.matches('.favorite-btn')) {
+      if (button.matches('.share-btn')) {
+        copyProductLink(button, product.id);
+      } else if (button.matches('.favorite-btn')) {
         favorites.toggle(product.id);
         button.setAttribute('aria-pressed', String(favorites.ids.has(product.id)));
         if (onlyFavorites) {
@@ -571,7 +605,7 @@
       const offset = count.getBoundingClientRect().top - top;
       if (always || offset < -1) window.scrollBy({ top: offset, behavior: 'instant' });
     };
-    const setFavoritesView = (enabled) => {
+    const setFavoritesView = (enabled, scrollToStart = true) => {
       onlyFavorites = enabled;
       favorites.view.setAttribute('aria-pressed', String(enabled));
       favorites.view.textContent = enabled ? 'Весь каталог' : 'Показать';
@@ -581,7 +615,7 @@
       markActive(filters, filters[0]);
       markActive(lengths, lengths[0]);
       render();
-      showStart(true);
+      if (scrollToStart) showStart(true);
     };
     favorites?.view.addEventListener('click', () => setFavoritesView(!onlyFavorites));
     [...filters, ...lengths].forEach((button) => button.addEventListener('click', () => {
@@ -598,6 +632,32 @@
     search?.addEventListener('input', () => { showStart(); render(); });
     markActive(filters, filters.find((btn) => btn.dataset.filter === activeFilter));
     render();
+
+    if (limit) return;
+    const guide = $('.category-guide');
+    const toolbar = $('.catalog-filters');
+    const followLink = () => {
+      if (location.hash === '#category-guide') {
+        guide.open = true;
+        return;
+      }
+      const id = location.hash.match(/^#item-(\d+)$/)?.[1];
+      if (!byId.has(id)) return;
+      // Сбрасываем только мешающие просмотру фильтры, сохраняя саму подборку.
+      const anchor = `item-${id}`;
+      if (!document.getElementById(anchor)) setFavoritesView(false, false);
+      const card = document.getElementById(anchor);
+      const sticky = getComputedStyle(toolbar).position === 'sticky';
+      card.style.scrollMarginTop = `${sticky ? toolbar.offsetHeight : 0}px`;
+      card.focus({ preventScroll: true });
+      card.scrollIntoView({ block: 'start', behavior: 'instant' });
+    };
+    window.addEventListener('hashchange', followLink);
+    guide.addEventListener('click', (event) => {
+      // Повторный переход по тому же артикулу не вызывает hashchange.
+      if (event.target.closest('a')?.hash === location.hash) followLink();
+    });
+    followLink();
   }
 
   function setupCalculator() {
@@ -637,7 +697,7 @@
   setupModal();
   populateConfig();
   setupServices();
-  observeReveals($$('.section-head, .service-card, .consultation, .process-steps li, .industrial-section, .faq-section, .contact-grid'));
+  observeReveals($$('.section-head, .service-card, .consultation, .process-steps li, .industrial-section, .review-card, .faq-section, .contact-grid'));
   setupDragScroll();
   setupCatalog();
   setupCalculator();

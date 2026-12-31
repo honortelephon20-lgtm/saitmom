@@ -9,6 +9,26 @@
   }[char]));
   const imagePath = (path) => `./${String(path || '').replace(/^\.\//, '')}`;
   const formatPrice = (value) => value && String(value).trim() ? String(value).trim() : 'Цена по запросу';
+  const telegramLink = (message) => `${config.TG_PERSONAL_URL || 'https://t.me/EkatSivkova'}?text=${encodeURIComponent(message)}`;
+
+  // Задержка считается только для одновременно появившихся элементов.
+  const revealObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries, observer) => {
+    let order = 0;
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      target.style.setProperty('--reveal-delay', `${Math.min(order++, 4) * 55}ms`);
+      target.classList.add('is-visible');
+      observer.unobserve(target);
+    }
+  }, { rootMargin: '0px 0px 36px' }) : null;
+
+  function observeReveals(elements) {
+    if (!revealObserver) return;
+    elements.forEach((element) => {
+      element.classList.add('reveal');
+      revealObserver.observe(element);
+    });
+  }
 
   const getProductImages = (product) => {
     const images = Array.isArray(product?.images) ? product.images.filter(Boolean) : [];
@@ -74,9 +94,15 @@
     const root = $('.floating-contact');
     setupDisclosure(root, $('.floating-toggle'), $('.floating-menu'), 'способы связи');
     const contacts = $('#contacts');
+    const header = $('.site-header');
+    const calculator = $('.calculator-card');
     const update = () => {
+      header.classList.toggle('is-scrolled', window.scrollY > 8);
+      const card = calculator?.getBoundingClientRect();
+      const overCalculator = card && card.right > window.innerWidth - 64 &&
+        card.top < window.innerHeight && card.bottom > window.innerHeight - 64;
       root.hidden = !root.matches(':focus-within') &&
-        (window.scrollY < 240 || contacts.getBoundingClientRect().top < window.innerHeight);
+        (window.scrollY < 240 || overCalculator || contacts.getBoundingClientRect().top < window.innerHeight);
     };
     window.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
@@ -132,10 +158,46 @@
     });
   }
 
+  // Оставляем dialog в верхнем слое до завершения перехода. Браузер
+  // сохраняет фокус в окне и возвращает его при вызове close().
+  function setupDialog(dialog) {
+    const finish = () => {
+      if (dialog.classList.contains('is-open')) return;
+      dialog.close();
+      dialog.setAttribute('aria-hidden', 'true');
+    };
+    const close = () => {
+      if (!dialog.classList.contains('is-open')) return;
+      dialog.classList.remove('is-open');
+      const transitions = dialog.getAnimations?.() || [];
+      if (transitions.length) Promise.allSettled(transitions.map((animation) => animation.finished)).then(finish);
+      else finish();
+    };
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      close();
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target.closest('[data-dialog-close]')) return close();
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      if (dialog.id === 'lightbox' || event.clientX < rect.left || event.clientX > rect.right ||
+          event.clientY < rect.top || event.clientY > rect.bottom) close();
+    });
+    return () => {
+      dialog.setAttribute('aria-hidden', 'false');
+      if (!dialog.open) dialog.showModal();
+      dialog.scrollTop = 0;
+      // Применяем начальный масштаб до переключения класса.
+      dialog.getBoundingClientRect();
+      dialog.classList.add('is-open');
+    };
+  }
+
   function setupModal() {
     document.body.insertAdjacentHTML('beforeend', `
-      <dialog class="modal" id="requestModal" aria-labelledby="requestTitle">
-        <button class="modal-close" type="button" aria-label="Закрыть окно">×</button>
+      <dialog class="modal" id="booking-modal" aria-hidden="true" aria-labelledby="requestTitle">
+        <button class="modal-close" type="button" aria-label="Закрыть окно" data-dialog-close>×</button>
         <p class="eyebrow">Hair FM &nbsp;/&nbsp; Екатеринбург</p>
         <h2 id="requestTitle">Оставить заявку</h2>
         <p class="modal-copy">Мы подготовим сообщение для @EkatSivkova. Проверьте и отправьте его в Telegram.</p>
@@ -157,22 +219,15 @@
           <a class="btn btn-outline" data-config-href="PHONE_LINK" href="tel:+79506375313">Позвонить</a>
         </div>
       </dialog>`);
-    const modal = $('#requestModal');
+    const showModal = setupDialog($('#booking-modal'));
     const status = $('#modalStatus');
     const open = (subject = '', note = '') => {
       $('#requestSubject').value = subject;
       $('#requestNote').value = note;
       status.textContent = '';
-      modal.showModal();
-      modal.scrollTop = 0;
+      showModal();
     };
     window.openHairFmRequest = open;
-    $('.modal-close').addEventListener('click', () => modal.close());
-    modal.addEventListener('click', (event) => {
-      const rect = modal.getBoundingClientRect();
-      if (event.target === modal && (event.clientX < rect.left || event.clientX > rect.right ||
-          event.clientY < rect.top || event.clientY > rect.bottom)) modal.close();
-    });
     document.addEventListener('click', (event) => {
       const button = event.target.closest('[data-open-request]');
       if (button && !button.disabled) open(button.dataset.requestSubject, button.dataset.requestNote);
@@ -185,7 +240,7 @@
       const parts = [`Здравствуйте! Меня зовут ${name}.`, `Моя заявка — ${subject}.`];
       if (note) parts.push(note);
       parts.push('Свяжитесь со мной, пожалуйста.');
-      const target = `${config.TG_PERSONAL_URL || 'https://t.me/EkatSivkova'}?text=${encodeURIComponent(parts.join('\n'))}`;
+      const target = telegramLink(parts.join('\n'));
       window.open(target, '_blank', 'noopener');
       status.innerHTML = 'Сообщение подготовлено. <a target="_blank" rel="noopener">Открыть чат ещё раз</a>';
       $('a', status).href = target;
@@ -246,14 +301,15 @@
 
   function setupLightbox() {
     document.body.insertAdjacentHTML('beforeend', `
-      <dialog class="lightbox" id="lightbox" aria-label="Фотографии товара">
-        <button class="lightbox-close" type="button" aria-label="Закрыть фото" autofocus>×</button>
+      <dialog class="lightbox" id="lightbox" aria-hidden="true" aria-label="Фотографии товара">
+        <button class="lightbox-close" type="button" aria-label="Закрыть фото" data-dialog-close autofocus>×</button>
         <button class="lightbox-arrow prev" type="button" aria-label="Предыдущее фото">←</button>
         <img class="lightbox-image" alt="" decoding="async">
         <button class="lightbox-arrow next" type="button" aria-label="Следующее фото">→</button>
         <p class="lightbox-caption" aria-live="polite"></p>
       </dialog>`);
     const lightbox = $('#lightbox');
+    const showLightbox = setupDialog(lightbox);
     const image = $('.lightbox-image', lightbox);
     let items = [];
     let index = 0;
@@ -264,12 +320,24 @@
       image.alt = title;
       $('.lightbox-caption').textContent = `${title} · ${index + 1} / ${items.length}`;
     };
-    $('.lightbox-close').addEventListener('click', () => lightbox.close());
     $('.lightbox-arrow.prev').addEventListener('click', () => show(index - 1));
     $('.lightbox-arrow.next').addEventListener('click', () => show(index + 1));
-    lightbox.addEventListener('click', (event) => {
-      if (event.target === lightbox) lightbox.close();
-    });
+    let startTouch = null;
+    lightbox.addEventListener('touchstart', (event) => {
+      startTouch = event.touches.length === 1 && !event.target.closest('button') ? event.touches[0] : null;
+    }, { passive: true });
+    lightbox.addEventListener('touchcancel', () => { startTouch = null; });
+    lightbox.addEventListener('touchend', (event) => {
+      const start = startTouch;
+      startTouch = null;
+      if (!start || items.length < 2 || event.touches.length) return;
+      const end = event.changedTouches[0];
+      const dx = end.clientX - start.clientX;
+      const dy = end.clientY - start.clientY;
+      if (Math.abs(dx) < 44 || Math.abs(dx) < 1.4 * Math.abs(dy)) return;
+      if (event.cancelable) event.preventDefault();
+      show(index + (dx < 0 ? 1 : -1));
+    }, { passive: false });
     lightbox.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft') show(index - 1);
       if (event.key === 'ArrowRight') show(index + 1);
@@ -279,7 +347,7 @@
       title = name;
       $$('.lightbox-arrow').forEach((arrow) => { arrow.hidden = items.length < 2; });
       show(start);
-      lightbox.showModal();
+      showLightbox();
     };
   }
 
@@ -293,6 +361,65 @@
     return 'Комфорт/Стандарт';
   }
 
+  function matchesLength(item, filter) {
+    if (filter === 'all') return true;
+    // Название имеет приоритет, в описании могут встречаться другие размеры.
+    const match = `${item.title} ${item.description}`.match(/(\d{2,3})\s*см/i);
+    if (!match) return false;
+    const cm = Number(match[1]);
+    if (filter === '40-50') return cm >= 40 && cm <= 50;
+    if (filter === '55-60') return cm >= 55 && cm <= 60;
+    return cm >= 65;
+  }
+
+  function setupFavorites(byId) {
+    const bar = $('#favoritesBar');
+    if (!bar) return null;
+    const key = 'hairfm.favorites';
+    const view = $('#showFavorites');
+    const count = $('#favoritesCount');
+    const ids = new Set();
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || '[]');
+      if (Array.isArray(saved)) {
+        saved.forEach((id) => {
+          const item = byId.get(String(id));
+          if (item) ids.add(item.id);
+        });
+      }
+    } catch {
+      // При недоступном хранилище подборка работает до закрытия страницы.
+    }
+
+    const update = () => {
+      count.textContent = ids.size;
+      bar.hidden = !ids.size;
+      document.body.classList.toggle('has-favorites', Boolean(ids.size));
+    };
+    const toggle = (id) => {
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      try {
+        localStorage.setItem(key, JSON.stringify([...ids]));
+      } catch {
+        bar.title = 'Подборка сохранится только до закрытия страницы';
+      }
+      update();
+    };
+    $('#sendFavorites').addEventListener('click', () => {
+      const selected = Array.from(ids, (id) => byId.get(String(id)));
+      const lines = (compact) => selected.map(({ id, title, price }) =>
+        `#${id}${compact ? '' : ' ' + title} — ${formatPrice(price)}`).join('\n');
+      const list = lines(false);
+      // Для большой подборки оставляем все артикулы и цены в одном сообщении.
+      const message = 'Здравствуйте! Подскажите, пожалуйста, есть ли в наличии эти позиции?\n' +
+        (list.length > 3900 ? lines(true) : list);
+      window.open(telegramLink(message), '_blank', 'noopener');
+    });
+    update();
+    return { ids, toggle, view };
+  }
+
   function setupCatalog() {
     const grid = $('#catalogGrid');
     if (!grid || typeof CATALOG_DATA === 'undefined') return;
@@ -300,12 +427,16 @@
     const limit = Number(grid.dataset.preview);
     const count = $('#catalogCount');
     const search = $('#catalogSearch');
-    const filters = $$('.filter-btn');
+    const filters = $$('[data-filter]');
+    const lengths = $$('[data-length]');
     const allProducts = $('#allProducts');
     const byId = new Map(CATALOG_DATA.map((item) => [String(item.id), item]));
+    const favorites = setupFavorites(byId);
     const featured = new Map([[22, 'Кудри'], [52, 'Блонд'], [43, 'Тёмно-русые'], [53, 'Детский блонд']]);
     const selected = new URLSearchParams(location.search).get('category');
     let activeFilter = filters.find((btn) => btn.dataset.filter === selected)?.dataset.filter || 'Все';
+    let activeLength = 'all';
+    let onlyFavorites = false;
     const normalize = (text) => text.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 
     const renderCard = (product) => {
@@ -320,9 +451,16 @@
         <button class="carousel-arrow next" type="button" data-carousel="next" aria-label="Следующее фото">›</button>
         <div class="carousel-dots">${images.map((_, i) => `<button class="carousel-dot${i ? '' : ' active'}" type="button" data-dot-index="${i}" aria-label="Фото ${i + 1}"></button>`).join('')}</div>` : '';
       const tag = limit ? 'h3' : 'h2';
+      const heart = favorites ? `
+        <button type="button" class="favorite-btn" aria-label="В избранное — ${title}, артикул ${product.id}" aria-pressed="${favorites.ids.has(product.id)}">
+          <svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 21 3.8 13C-1 8 2.6 2 7.5 3.2 9.6 3.6 11 5 12 6.4 13 5 14.4 3.6 16.5 3.2 21.4 2 25 8 20.2 13Z"/>
+          </svg>
+        </button>` : '';
       return `<article class="product-card" data-product-id="${product.id}" data-image-index="0">
         <div class="product-media">
           <span class="product-badge">${tierFor(product)}</span>
+          ${heart}
           <button type="button" class="product-zoom" aria-label="Увеличить фото «${title}»">
             <img class="product-image" src="${escapeHtml(imagePath(images[0]))}" alt="${title}" loading="lazy" decoding="async">
           </button>
@@ -344,6 +482,8 @@
     const render = () => {
       const query = normalize(search?.value || '');
       let filtered = CATALOG_DATA.filter((product) => {
+        if (onlyFavorites && !favorites.ids.has(product.id)) return false;
+        if (!matchesLength(product, activeLength)) return false;
         const haystack = normalize(`${product.title} ${product.description} ${product.price} #${product.id}`);
         return (activeFilter === 'Все' || tierFor(product) === activeFilter) && haystack.includes(query);
       });
@@ -353,9 +493,13 @@
         filtered = filtered.slice(0, limit);
         allProducts.href = './catalog.html' + (activeFilter === 'Все' ? '' : '?category=' + encodeURIComponent(activeFilter));
       }
+      $$('.reveal', grid).forEach((card) => revealObserver?.unobserve(card));
       grid.innerHTML = filtered.length ? filtered.map(renderCard).join('') :
         '<div class="empty-state"><strong>Ничего не нашли</strong>Измените запрос или выберите другую категорию.</div>';
-      if (count) count.textContent = `Показано ${filtered.length} из ${CATALOG_DATA.length}`;
+      observeReveals($$('.product-card', grid));
+      if (count) count.textContent = onlyFavorites
+        ? `В избранном показано ${filtered.length} из ${favorites.ids.size}`
+        : `Показано ${filtered.length} из ${CATALOG_DATA.length}`;
     };
 
     grid.addEventListener('click', (event) => {
@@ -365,7 +509,14 @@
       const product = byId.get(card.dataset.productId);
       const images = getProductImages(product);
       const current = Number(card.dataset.imageIndex);
-      if (button.matches('.product-zoom')) {
+      if (button.matches('.favorite-btn')) {
+        favorites.toggle(product.id);
+        button.setAttribute('aria-pressed', String(favorites.ids.has(product.id)));
+        if (onlyFavorites) {
+          if (!favorites.ids.size) setFavoritesView(false);
+          else render();
+        }
+      } else if (button.matches('.product-zoom')) {
         openLightbox(images, current, product.title);
       } else if (button.matches('.carousel-arrow, .carousel-dot')) {
         const index = button.matches('.carousel-dot') ? Number(button.dataset.dotIndex) :
@@ -383,9 +534,8 @@
       }
     });
 
-    const selectFilter = (button) => {
-      activeFilter = button.dataset.filter;
-      filters.forEach((item) => {
+    const markActive = (buttons, button) => {
+      buttons.forEach((item) => {
         item.classList.toggle('active', item === button);
         item.setAttribute('aria-pressed', String(item === button));
       });
@@ -393,20 +543,41 @@
       const center = button.getBoundingClientRect().left - list.getBoundingClientRect().left +
         (button.offsetWidth - list.clientWidth) / 2;
       list.scrollBy({ left: center });
-      render();
     };
     // При изменении фильтра в закреплённой панели показываем начало новой выдачи.
-    const showStart = () => {
+    const showStart = (always = false) => {
       if (!count) return;
-      const offset = count.getBoundingClientRect().top - $('.catalog-toolbar').getBoundingClientRect().bottom - 8;
-      if (offset < -1) window.scrollBy({ top: offset, behavior: 'instant' });
+      const top = $('.site-header').offsetHeight + $('.catalog-toolbar').offsetHeight + 8;
+      const offset = count.getBoundingClientRect().top - top;
+      if (always || offset < -1) window.scrollBy({ top: offset, behavior: 'instant' });
     };
-    filters.forEach((button) => button.addEventListener('click', () => {
+    const setFavoritesView = (enabled) => {
+      onlyFavorites = enabled;
+      favorites.view.setAttribute('aria-pressed', String(enabled));
+      favorites.view.textContent = enabled ? 'Весь каталог' : 'Показать';
+      activeFilter = 'Все';
+      activeLength = 'all';
+      search.value = '';
+      markActive(filters, filters[0]);
+      markActive(lengths, lengths[0]);
+      render();
+      showStart(true);
+    };
+    favorites?.view.addEventListener('click', () => setFavoritesView(!onlyFavorites));
+    [...filters, ...lengths].forEach((button) => button.addEventListener('click', () => {
       showStart();
-      selectFilter(button);
+      if (button.dataset.length) {
+        activeLength = button.dataset.length;
+        markActive(lengths, button);
+      } else {
+        activeFilter = button.dataset.filter;
+        markActive(filters, button);
+      }
+      render();
     }));
     search?.addEventListener('input', () => { showStart(); render(); });
-    selectFilter(filters.find((btn) => btn.dataset.filter === activeFilter));
+    markActive(filters, filters.find((btn) => btn.dataset.filter === activeFilter));
+    render();
   }
 
   function setupCalculator() {
@@ -446,6 +617,7 @@
   setupModal();
   populateConfig();
   setupServices();
+  observeReveals($$('.section-head, .service-card, .consultation, .process-steps li, .industrial-section, .faq-section, .contact-grid'));
   setupDragScroll();
   setupCatalog();
   setupCalculator();

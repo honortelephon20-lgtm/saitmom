@@ -64,7 +64,7 @@
           </div>
           <p>Подберите срез по категории, оттенку и длине. Нажмите на фото, чтобы рассмотреть волосы ближе.</p>
         </div>
-        <div class="catalog-toolbar">
+        <div class="catalog-toolbar catalog-filters">
           <div class="filter-list drag-scroll" role="group" aria-label="Категории волос">
             <button type="button" class="filter-btn active" aria-pressed="true" data-filter="Все">Все</button>
             <button type="button" class="filter-btn" aria-pressed="false" data-filter="Комфорт/Стандарт">Комфорт/Стандарт</button>
@@ -78,12 +78,26 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
             <input id="catalogSearch" type="search" placeholder="Название или длина" aria-label="Поиск по названию или длине">
           </label>
+          <div class="filter-list length-filters drag-scroll" role="group" aria-label="Длина волос">
+            <button type="button" class="filter-btn active" aria-pressed="true" data-length="all">Все длины</button>
+            <button type="button" class="filter-btn" aria-pressed="false" data-length="40-50">40–50 см</button>
+            <button type="button" class="filter-btn" aria-pressed="false" data-length="55-60">55–60 см</button>
+            <button type="button" class="filter-btn" aria-pressed="false" data-length="65+">65+ см</button>
+          </div>
         </div>
         <p id="catalogCount" aria-live="polite"></p>
         <div class="product-grid" id="catalogGrid"></div>
       </div>
     </section>
   </main>
+
+  <aside class="favorites-bar" id="favoritesBar" aria-label="Избранное" hidden>
+    <div class="favorites-summary">
+      <span aria-live="polite" aria-atomic="true">Выбрано срезов: <strong id="favoritesCount">0</strong></span>
+      <button type="button" id="showFavorites" aria-controls="catalogGrid" aria-pressed="false">Показать</button>
+    </div>
+    <button class="btn btn-primary" type="button" id="sendFavorites">Отправить подборку в Telegram</button>
+  </aside>
 
   <footer class="site-footer" id="contacts">
     <div class="container">
